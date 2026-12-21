@@ -160,6 +160,54 @@ class OpenAICompatibleEngine(TTSEngine):
         return []
 
 
+class PttsEngine(TTSEngine):
+    """Offline Phonon via the ``ptts`` bindings (CPU, 24 kHz mono). No server, no network."""
+    name = 'ptts'
+    max_chars = 1000
+    supports_speed = False  # atempo is applied when the m4b is built (see create_m4b)
+    chars_per_sec = 50  # roughly what the CPU model sustains
+
+    def __init__(self, provider='ptts', voices_meta=None):
+        self.name = provider
+        self.voices_meta = voices_meta or {}
+        self._engine = None
+        self._voices = None
+
+    def _ensure(self):
+        if self._engine is None:
+            import ptts
+            self._engine = ptts.TTS(lang='en', device='cpu')
+        return self._engine
+
+    def synthesize(self, text, voice, speed=1.0):
+        engine = self._ensure()
+        kwargs = {}
+        if voice and voice != 'default':
+            kwargs['voice'] = voice
+        audio = engine.synth(text, **kwargs)
+        audio = np.asarray(audio, dtype=np.float32)
+        if audio.ndim > 1:
+            audio = audio.mean(axis=1)
+        return audio
+
+    def list_voices(self):
+        if self._voices is None:
+            names = []
+            try:
+                import ptts
+                names = [v['name'] for v in ptts.catalog_voices() if v.get('language') == 'en']
+            except Exception:
+                names = []
+            for n in self.voices_meta:
+                if n not in names:
+                    names.append(n)
+            self._voices = {n: VoiceInfo.from_config(n, self.voices_meta.get(n)) for n in names}
+        return self._voices
+
+    def check_voice(self, voice):
+        """ptts resolves a voice lazily: an unknown name fails loudly on first use instead."""
+
+
 def resample(audio, from_rate, to_rate):
     if from_rate == to_rate or len(audio) == 0:
         return audio
@@ -177,8 +225,10 @@ def create_engine(cfg, provider=None, model=None, base_url=None):
     settings = provider_settings(cfg, provider)
     if settings['type'] == 'kokoro':
         return KokoroEngine()
+    if settings['type'] == 'ptts':
+        return PttsEngine(provider=provider, voices_meta=settings.get('voices', {}))
     if settings['type'] != 'openai':
-        raise ValueError(f'Unknown provider type "{settings["type"]}" for provider "{provider}" (use "kokoro" or "openai")')
+        raise ValueError(f'Unknown provider type "{settings["type"]}" for provider "{provider}" (use "kokoro", "ptts" or "openai")')
     default_model = cfg['tts'].get('model') if provider == cfg['tts'].get('provider') else None
     model = model or default_model or settings.get('tts_model')
     if not model:

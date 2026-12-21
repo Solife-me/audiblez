@@ -43,6 +43,10 @@ foreign_scripts = "transliterate"  # Greek/Hebrew quotations: transliterate | sk
 [providers.kokoro]
 type = "kokoro"
 
+# Offline Phonon (ptts bindings, CPU) - the same engine the Hermes voice plugin uses.
+[providers.ptts]
+type = "ptts"
+
 [providers.ollama]
 type = "openai"
 base_url = "http://MacBook-Pro-2.local:11434/v1"
